@@ -1,99 +1,113 @@
-"""Prediction and BFGS training for the one-hidden-layer sigmoid network."""
+"""Network definition and prediction for the shallow network."""
 
 import numpy as np
-from scipy.optimize import minimize
+import torch
+from torch import nn
+
+
+class ShallowNetwork(nn.Module):
+    """Map one scalar input to one output through width hidden neurons.
+
+    The activation function is either sigmoid or tanh. Input and output
+    tensors have shape (number_of_points, 1).
+    """
+
+    def __init__(self, width=32, activation="sigmoid"):
+        """Create a network with the requested width and activation.
+
+        Args:
+            width: Positive integer number of hidden neurons.
+            activation: Activation function name: sigmoid or tanh.
+        """
+        super().__init__()
+        if not isinstance(width, int) or width < 1:
+            raise ValueError("width must be a positive integer")
+        activations = {"tanh": nn.Tanh, "sigmoid": nn.Sigmoid}
+        if activation not in activations:
+            raise ValueError("activation must be 'sigmoid' or 'tanh'")
+        self.network = nn.Sequential(
+            nn.Linear(1, width), activations[activation](), nn.Linear(width, 1)
+        )
+
+    def forward(self, x):
+        """Compute the network output for a batch of scalar inputs.
+
+        Args:
+            x: Input tensor with shape (number_of_points, 1).
+
+        Returns:
+            Output tensor with shape (number_of_points, 1).
+        """
+        return self.network(x)
+
+
+def _set_parameters(network, parameters):
+    """Copy a flat NumPy parameter vector into the network.
+
+    Args:
+        network: ShallowNetwork whose weights and biases will be updated.
+        parameters: One-dimensional array of parameter values in network order.
+    """
+    offset = 0
+    with torch.no_grad():
+        for parameter in network.parameters():
+            size = parameter.numel()
+            values = torch.as_tensor(parameters[offset:offset + size])
+            parameter.copy_(values.reshape_as(parameter))
+            offset += size
+
+
+def _parameter_values(network, attribute):
+    """Return flattened parameter values or gradients in network order.
+
+    Args:
+        network: Network whose parameters will be read.
+        attribute: Parameter attribute to collect, such as data or grad.
+
+    Returns:
+        One-dimensional NumPy array containing the collected values.
+    """
+    values = [
+        getattr(parameter, attribute).detach().cpu().numpy().ravel()
+        for parameter in network.parameters()
+    ]
+    return np.concatenate(values)
+
+
+def _as_tensor(values):
+    """Convert values to a PyTorch tensor using double precision.
+
+    Args:
+        values: Array-like numeric input.
+
+    Returns:
+        A double-precision PyTorch tensor.
+    """
+    return torch.as_tensor(np.asarray(values), dtype=torch.float64)
 
 
 def predict(parameters, x):
-    """Evaluate a network whose parameters are ``(a, b, c)`` concatenated."""
-    # Each neuron has an output weight a, input weight b, and bias c.
-    a, b, c = np.split(parameters, 3)
-    z = np.clip(np.asarray(x)[:, None] * b + c, -700, 700)
-    return (1 / (1 + np.exp(-z))) @ a
+    """Evaluate the network at the supplied input values.
 
+    Args:
+        parameters: Flat NumPy array of trained weights and biases, or a
+            ShallowNetwork instance.
+        x: Array-like input values.
 
-def _train_once(x_train, y_train, x_validation, y_validation, width, seed,
-                max_iterations, patience, min_delta):
-    rng = np.random.default_rng(seed)
-    initial = rng.normal(0, 0.5, 3 * width)
-    best_parameters = initial.copy()
-    best_validation_error = float(np.max(np.abs(
-        predict(initial, x_validation) - y_validation
-    )))
-    validation_max_error_history = [best_validation_error]
-    patience_reference = best_validation_error
-    waiting = 0
-    n = len(x_train)
-
-    def loss_and_gradient(parameters):
-        # BFGS minimizes training MSE; this also gives it the gradient it needs.
-        a, b, c = np.split(parameters, 3)
-        z = np.clip(x_train[:, None] * b + c, -700, 700)
-        hidden = 1 / (1 + np.exp(-z))
-        residual = hidden @ a - y_train
-        loss = np.mean(residual**2)
-        slope = (2 * residual / n)[:, None] * a * hidden * (1 - hidden)
-        gradient = np.concatenate((
-            2 * hidden.T @ residual / n,
-            np.sum(slope * x_train[:, None], axis=0),
-            np.sum(slope, axis=0),
-        ))
-        return loss, gradient
-
-    def stop_on_plateau(parameters):
-        nonlocal best_parameters, best_validation_error, patience_reference, waiting
-        error = float(np.max(np.abs(
-            predict(parameters, x_validation) - y_validation
-        )))
-        validation_max_error_history.append(error)
-        # Keep the best checkpoint, and stop if validation error stalls.
-        if error < best_validation_error:
-            best_parameters = parameters.copy()
-            best_validation_error = error
-        if error < patience_reference - min_delta:
-            patience_reference = error
-            waiting = 0
-        else:
-            waiting += 1
-        if waiting >= patience:
-            raise StopIteration
-
-    try:
-        minimize(
-            loss_and_gradient, initial, method="BFGS", jac=True,
-            callback=stop_on_plateau,
-            options={"maxiter": max_iterations, "gtol": 1e-8},
-        )
-    except StopIteration:
-        pass
-
-    gradient_norm = float(np.linalg.norm(loss_and_gradient(best_parameters)[1]))
-    return {
-        "parameters": best_parameters,
-        "validation_max_error": best_validation_error,
-        "validation_max_error_history": validation_max_error_history,
-        "gradient_norm": gradient_norm,
-        "seed": seed,
-    }
-
-
-def train_model(x_train, y_train, x_validation, y_validation, width,
-                seeds=range(21, 31), max_iterations=1500, patience=100,
-                min_delta=1e-8):
-    """Train random starts and return the smallest-gradient fit with its history.
-
-    validation_max_error_history contains the initial validation error followed
-    by one value for each recorded BFGS iteration.
+    Returns:
+        One-dimensional NumPy array of predictions.
     """
-    # Different seeds give different starting weights; keep the run with the
-    # smallest gradient norm at its saved checkpoint.
-    fits = [
-        _train_once(
-            x_train, y_train, x_validation, y_validation, width, seed,
-            max_iterations, patience, min_delta,
-        )
-        for seed in seeds
-    ]
-    if not fits:
-        raise ValueError("seeds must contain at least one seed")
-    return min(fits, key=lambda fit: fit["gradient_norm"])
+    if isinstance(parameters, ShallowNetwork):
+        network = parameters
+    else:
+        parameters = np.asarray(parameters, dtype=float).ravel()
+        if (parameters.size - 1) % 3 != 0:
+            raise ValueError("parameters must contain weights for a shallow network")
+        width = (parameters.size - 1) // 3
+        network = ShallowNetwork(width).double()
+        _set_parameters(network, parameters)
+
+    network.eval()
+    x_tensor = _as_tensor(x).reshape(-1, 1)
+    with torch.no_grad():
+        return network(x_tensor).cpu().numpy().ravel()
