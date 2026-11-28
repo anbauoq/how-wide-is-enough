@@ -121,22 +121,21 @@ def plot_signed_residuals(fitted_models, x_test, y_test, widths_to_plot=None,
     return fig
 
 
-def plot_validation_convergence(fitted_models, widths_to_plot=None,
-                                title="Validation error over BFGS iterations"):
-    """Plot validation maximum error per BFGS iteration for selected widths."""
+def plot_training_mse_convergence(fitted_models, widths_to_plot=None,
+                                  title="Training MSE over BFGS iterations"):
+    """Plot training MSE per BFGS iteration for selected widths."""
     widths = _choose_widths(fitted_models, widths_to_plot)
     fig, ax = plt.subplots(figsize=(8, 4.5), layout="constrained")
     for idx, width in enumerate(widths):
         history = np.asarray(
-            fitted_models[width]["validation_max_error_history"], dtype=float
+            fitted_models[width]["training_mse_history"], dtype=float
         )
         if history.size == 0 or not np.isfinite(history).all():
-            raise ValueError(f"validation history for width {width} must be nonempty and finite")
+            raise ValueError(f"training MSE history for width {width} must be nonempty and finite")
         ax.plot(np.arange(history.size), history, color=f"C{idx}",
                 linewidth=1.5, label=f"Width {width}")
 
-    ax.set(title=title, xlabel="BFGS iteration",
-           ylabel="Validation maximum absolute error")
+    ax.set(title=title, xlabel="BFGS iteration", ylabel="Training MSE")
     ax.grid(alpha=0.3)
     ax.legend()
     return fig
