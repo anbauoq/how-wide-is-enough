@@ -26,7 +26,8 @@ class ShallowNetwork(nn.Module):
         if activation not in activations:
             raise ValueError("activation must be 'sigmoid' or 'tanh'")
         self.network = nn.Sequential(
-            nn.Linear(1, width), activations[activation](), nn.Linear(width, 1)
+            nn.Linear(1, width), activations[activation](),
+            nn.Linear(width, 1, bias=False)
         )
 
     def forward(self, x):
@@ -48,6 +49,13 @@ def _set_parameters(network, parameters):
         network: ShallowNetwork whose weights and biases will be updated.
         parameters: One-dimensional array of parameter values in network order.
     """
+    parameters = np.asarray(parameters, dtype=float).ravel()
+    expected_size = sum(parameter.numel() for parameter in network.parameters())
+    if parameters.size != expected_size:
+        raise ValueError(
+            f"expected {expected_size} parameters, received {parameters.size}"
+        )
+
     offset = 0
     with torch.no_grad():
         for parameter in network.parameters():
@@ -86,13 +94,14 @@ def _as_tensor(values):
     return torch.as_tensor(np.asarray(values), dtype=torch.float64)
 
 
-def predict(parameters, x):
+def predict(parameters, x, activation="sigmoid"):
     """Evaluate the network at the supplied input values.
 
     Args:
         parameters: Flat NumPy array of trained weights and biases, or a
             ShallowNetwork instance.
         x: Array-like input values.
+        activation: Activation to use when parameters is a flat array.
 
     Returns:
         One-dimensional NumPy array of predictions.
@@ -101,13 +110,18 @@ def predict(parameters, x):
         network = parameters
     else:
         parameters = np.asarray(parameters, dtype=float).ravel()
-        if (parameters.size - 1) % 3 != 0:
-            raise ValueError("parameters must contain weights for a shallow network")
-        width = (parameters.size - 1) // 3
-        network = ShallowNetwork(width).double()
+        if parameters.size == 0 or parameters.size % 3 != 0:
+            raise ValueError(
+                "parameters must contain three values per hidden neuron"
+            )
+        width = parameters.size // 3
+        network = ShallowNetwork(width, activation=activation).double()
         _set_parameters(network, parameters)
 
     network.eval()
-    x_tensor = _as_tensor(x).reshape(-1, 1)
+    parameter = next(network.parameters())
+    x_tensor = _as_tensor(x).reshape(-1, 1).to(
+        device=parameter.device, dtype=parameter.dtype
+    )
     with torch.no_grad():
         return network(x_tensor).cpu().numpy().ravel()

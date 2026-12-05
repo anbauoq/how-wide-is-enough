@@ -1,0 +1,7 @@
+target,run_name,epsilon,minimum_width
+exp(x),exponential_rate1,0.1,1.0
+exp(x),exponential_rate1,0.01,1.0
+exp(x),exponential_rate1,0.001,1.0
+exp(x),exponential_rate1,0.0001,1.0
+exp(x),exponential_rate1,1e-05,
+exp(x),exponential_rate1,1e-06,

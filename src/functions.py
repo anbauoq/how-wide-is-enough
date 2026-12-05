@@ -12,4 +12,4 @@ def sinusoidal(x, amplitude=1.0, frequency=2 * np.pi, phase=0.0, offset=0.0):
     return amplitude * np.sin(frequency * x + phase) + offset
 
 def exponential(x, amplitude=1.0, rate=1.0, offset=0.0):
-    return amplitude * np.exp(rate * x) + offset
+    return amplitude * np.exp(rate * x + offset)

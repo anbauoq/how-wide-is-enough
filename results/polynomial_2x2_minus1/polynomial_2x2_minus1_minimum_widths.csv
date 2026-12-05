@@ -1,0 +1,7 @@
+target,run_name,epsilon,minimum_width
+2x^2-1,polynomial_2x2_minus1,0.1,2.0
+2x^2-1,polynomial_2x2_minus1,0.01,2.0
+2x^2-1,polynomial_2x2_minus1,0.001,4.0
+2x^2-1,polynomial_2x2_minus1,0.0001,4.0
+2x^2-1,polynomial_2x2_minus1,1e-05,4.0
+2x^2-1,polynomial_2x2_minus1,1e-06,

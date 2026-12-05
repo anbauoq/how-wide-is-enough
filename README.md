@@ -1,14 +1,15 @@
 # Universal Approximation by Shallow Networks
 
-Shared experiment code lives in `src/`. Each person should copy `notebooks/blueprint.ipynb` to a new notebook for their target and parameter setting, then run the experiment in that copy.
+Shared experiment code lives in `src/`. The four experiment notebooks use that code to compare two parameter settings for each target family. Copy `notebooks/blueprint.ipynb` when you want to run a different target or parameter setting.
 
-## Workflow
+## Experiment notebooks
 
-1. Copy `notebooks/blueprint.ipynb` to a new notebook, for example `notebooks/exponential_amp1_rate1_offset0.ipynb`.
-2. At the start of the copied notebook, set a unique `run_name`, choose one target function, and enter its parameter values. Use a different notebook and run name for each parameter setting.
-3. Run the notebook cells in order. Tables and figures are saved under `results/<run_name>/` with filenames prefixed by the run name.
+- `notebooks/affine_experiments.ipynb` compares the constant function 2 with 2x + 1.
+- `notebooks/exponential_experiments.ipynb` compares exp(x) with exp(5x).
+- `notebooks/polynomial_experiments.ipynb` compares x cubed minus x with 2x squared minus 1.
+- `notebooks/sinusoidal_experiments.ipynb` compares sin(pi x) with sin(8 pi x).
 
-Example run names include `exponential_amp1_rate1_offset0` and `sinusoidal_amp2_frequency3_offset1`.
+Each run is identified by its run name. The notebooks display the tables and plots inline and save a per-width summary table, per-seed results, minimum-width table, and figures under `results/<run_name>/`.
 
 ## Setup
 
@@ -21,14 +22,22 @@ jupyter notebook
 
 - Generate 1,000 equally spaced training points and 10,000 equally spaced test points on `[-1, 1]`.
 - Train one-hidden-layer logistic-sigmoid networks with BFGS to minimize training MSE.
-- Use widths 1, 2, 4, 8, 16, 32, 64, 128, and 256, with 10 random initializations per width. Report the mean and standard deviation of the test maximum error across initializations; do not select the best initialization. The prediction and residual figures show the first seed as a representative fit.
-- Use a BFGS gradient-norm tolerance of `1e-12` and a maximum of 1,500 iterations per initialization. The tolerance applies to the gradient, not to MSE.
-- Measure maximum absolute error on the test points. The notebook also reports the smallest tested width meeting each selected error tolerance.
+- Test widths 1, 2, 4, 8, 16, 32, 64, 128, 256, and 512, with 10 initializations per width using seeds 21 through 30.
+- The network has no final output bias, so it has 3N trainable parameters at width N.
+- Initialize the input weights, hidden biases, and output weights independently from a normal distribution with mean 0 and standard deviation 1.
+- Allow up to 5,000 BFGS iterations per initialization, with a gradient tolerance of `1e-8`. This tolerance is for the gradient, not the MSE.
+- At each width, select the initialization with the lowest final training MSE. Report its maximum absolute test error, alongside the median, minimum, and maximum test errors across all seeds and the optimizer success rate. The selected initialization is chosen using training MSE, not test error.
+- The minimum-width table reports the first tested width whose selected fit has test maximum error below each chosen epsilon.
+- The exponential target is defined as amplitude times exp(rate times x plus offset); the offset is inside the exponent.
+
+## Plots
+
+The experiment notebooks save the maximum test error by width on log-log axes, predictions versus target for each width, signed residuals, and training MSE by BFGS iteration. A single-width prediction plot uses a red curve; multi-width plots use distinct categorical colors and a legend. The training-MSE plot uses a logarithmic iteration axis and omits the initial value at iteration zero.
 
 ## Source files
 
 - `functions.py` defines the affine, polynomial, sinusoidal, and exponential targets.
 - `model.py` defines the shallow network and prediction helpers.
-- `training.py` trains networks across random initializations.
-- `experiment.py` generates data, evaluates test error, and provides a minimum-width search.
+- `training.py` trains one model for each initialization seed.
+- `experiment.py` generates data, evaluates every width and seed, and searches for minimum width.
 - `plots.py` contains the experiment visualizations.
