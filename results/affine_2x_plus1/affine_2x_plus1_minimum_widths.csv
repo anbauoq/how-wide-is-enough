@@ -1,0 +1,7 @@
+target,run_name,epsilon,minimum_width
+2x+1,affine_2x_plus1,0.1,2.0
+2x+1,affine_2x_plus1,0.01,2.0
+2x+1,affine_2x_plus1,0.001,2.0
+2x+1,affine_2x_plus1,0.0001,2.0
+2x+1,affine_2x_plus1,1e-05,2.0
+2x+1,affine_2x_plus1,1e-06,

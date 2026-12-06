@@ -1,0 +1,7 @@
+target,run_name,depth,epsilon,minimum_total_neurons
+sin(8πx),sinusoidal_frequency_8pi_depth,2,0.1,32.0
+sin(8πx),sinusoidal_frequency_8pi_depth,2,0.01,32.0
+sin(8πx),sinusoidal_frequency_8pi_depth,2,0.001,64.0
+sin(8πx),sinusoidal_frequency_8pi_depth,2,0.0001,
+sin(8πx),sinusoidal_frequency_8pi_depth,2,1e-05,
+sin(8πx),sinusoidal_frequency_8pi_depth,2,1e-06,

@@ -1,6 +1,7 @@
-"""Data generation and test evaluation."""
+"""Data generation and evaluation across network widths and seeds."""
 
 import numpy as np
+import pandas as pd
 
 from .functions import affine, exponential, polynomial, sinusoidal
 from .model import predict
@@ -12,17 +13,16 @@ def generate_data(target, n_train=1000, n_test=10000,
     """Generate equally spaced training and test data for one target function.
 
     Args:
-        target: One of the four functions from src.functions.
-        n_train: Positive integer specifying the number of training points.
-        n_test: Positive integer specifying the number of test points.
-        low: Lower endpoint of the interval, as a number.
-        high: Upper endpoint of the interval, as a number.
-        target_params: Optional dictionary mapping parameter names to values
-            for target.
+        target: One of the affine, exponential, polynomial, or sinusoidal functions.
+        n_train: Positive integer number of training points.
+        n_test: Positive integer number of test points.
+        low: Lower endpoint of the input interval.
+        high: Upper endpoint of the input interval.
+        target_params: Optional dictionary of parameters for target.
 
     Returns:
-        A dictionary with train and test entries. Each entry contains a pair
-        of NumPy arrays, (x, y), each with shape (number_of_points,).
+        A dictionary with train and test entries. Each entry contains an
+        input and target array, both with shape (number_of_points,).
 
     Example:
         data = generate_data(
@@ -42,14 +42,10 @@ def generate_data(target, n_train=1000, n_test=10000,
         raise TypeError("target_params must be a dictionary")
 
     data = {}
-
-    for name, count in (
-        ("train", n_train),
-        ("test", n_test),
-    ):
-        # Generate equally spaced points over the interval.
+    for name, count in (("train", n_train), ("test", n_test)):
         x = np.linspace(low, high, count)
-        data[name] = (x, np.asarray(target(x, **target_params), dtype=float))
+        y = np.asarray(target(x, **target_params), dtype=float)
+        data[name] = (x, y)
 
     return data
 
@@ -58,27 +54,57 @@ def evaluate_model(parameters, x_test, y_test):
     """Calculate the largest absolute prediction error on test data.
 
     Args:
-        parameters: Trained model parameters used by predict.
-        x_test: NumPy array of test input values.
-        y_test: NumPy array of correct target values for x_test.
+        parameters: Trained network parameters used by predict.
+        x_test: Test input values.
+        y_test: Correct target values for x_test.
 
     Returns:
-        The largest absolute difference between a prediction and its
-        corresponding target value, as a float.
+        The largest absolute prediction error as a float.
     """
     predictions = predict(parameters, x_test)
     return float(np.max(np.abs(predictions - y_test)))
 
 
-def find_minimum_width(x_train, y_train, x_test, y_test, epsilon, max_width,
-                       seeds=range(21, 41), max_iterations=1500,
-                       tolerance_grad=1e-12):
-    """Find the first network width with test error below a target tolerance.
+def _seed_values(seeds):
+    """Return a nonempty tuple of seeds for reuse across all widths."""
+    try:
+        values = tuple(seeds)
+    except TypeError:
+        raise ValueError("seeds must contain at least one seed") from None
+    if not values:
+        raise ValueError("seeds must contain at least one seed")
+    return values
 
-    The function trains networks at power-of-two widths from 1 up to
-    max_width, evaluates each initialization on the supplied test data, and
-    averages the maximum absolute errors across seeds. It returns the first
-    tested width whose mean maximum absolute error is less than epsilon.
+
+def _select_widths(widths):
+    """Validate and return a nonempty sequence of unique positive widths."""
+    try:
+        values = tuple(widths)
+    except TypeError:
+        raise ValueError("widths must contain positive integers") from None
+    if not values:
+        raise ValueError("widths must contain at least one value")
+    if any(
+        not isinstance(width, (int, np.integer))
+        or isinstance(width, (bool, np.bool_))
+        or width < 1
+        for width in values
+    ):
+        raise ValueError("widths must contain positive integers")
+    values = tuple(int(width) for width in values)
+    if len(set(values)) != len(values):
+        raise ValueError("widths must not contain duplicates")
+    return values
+
+
+def find_minimum_width(x_train, y_train, x_test, y_test, epsilon, max_width,
+                       seeds=range(21, 31), max_iterations=5000,
+                       tolerance_grad=1e-8):
+    """Find the first power-of-two width whose selected fit meets epsilon.
+
+    For each width, all requested seeds are trained and the fit with the
+    lowest training MSE is evaluated on the test data. Widths are checked in
+    the order 1, 2, 4, 8, and so on, up to max_width.
 
     Args:
         x_train: Training input values.
@@ -87,17 +113,13 @@ def find_minimum_width(x_train, y_train, x_test, y_test, epsilon, max_width,
         y_test: Target values corresponding to x_test.
         epsilon: Positive target for the maximum absolute test error.
         max_width: Largest width to try; must be a positive integer.
-        seeds: Seeds used for random parameter initializations at each width.
-        max_iterations: Maximum number of BFGS iterations for each start.
+        seeds: Seeds for random parameter initializations at each width.
+        max_iterations: Maximum BFGS iterations for each initialization.
         tolerance_grad: Gradient tolerance for BFGS stopping.
 
     Returns:
-        The smallest tested power-of-two width with mean maximum absolute
-        test error across seeds below epsilon, or None if no tested width
-        meets the target.
-
-    Raises:
-        ValueError: If epsilon or max_width is invalid, or seeds is empty.
+        The first tested power-of-two width whose lowest-training-MSE fit has
+        test error below epsilon, or None if no tested width meets the target.
     """
     try:
         epsilon = float(epsilon)
@@ -109,24 +131,112 @@ def find_minimum_width(x_train, y_train, x_test, y_test, epsilon, max_width,
             or isinstance(max_width, (bool, np.bool_)) or max_width < 1):
         raise ValueError("max_width must be a positive integer")
     max_width = int(max_width)
-
-    try:
-        seeds = tuple(seeds)
-    except TypeError:
-        raise ValueError("seeds must contain at least one seed") from None
-    if not seeds:
-        raise ValueError("seeds must contain at least one seed")
+    seeds = _seed_values(seeds)
 
     for width in (2 ** exponent for exponent in range(max_width.bit_length())):
         fits = train_model(
             x_train, y_train, width=width, seeds=seeds,
             max_iterations=max_iterations, tolerance_grad=tolerance_grad,
         )
-        mean_test_error = np.mean([
-            evaluate_model(fit["parameters"], x_test, y_test)
-            for fit in fits
-        ])
-        if mean_test_error < epsilon:
+        best_fit = min(fits, key=lambda fit: fit["final_train_mse"])
+        test_error = evaluate_model(best_fit["parameters"], x_test, y_test)
+        if test_error < epsilon:
             return width
 
     return None
+
+
+def evaluate_widths(x_train, y_train, x_test, y_test, widths,
+                    target_name="target", run_name="run",
+                    seeds=range(21, 31), max_iterations=5000,
+                    tolerance_grad=1e-8):
+    """Train and evaluate every seed for each requested hidden-layer width.
+
+    The reported test_max_error and fitted model at each width come from the
+    initialization with the lowest training MSE. The returned seed-level
+    table and summary columns also show the spread of test errors across all
+    initializations and the optimizer success rate.
+
+    Args:
+        x_train: Training input values.
+        y_train: Target values corresponding to x_train.
+        x_test: Test input values.
+        y_test: Target values corresponding to x_test.
+        widths: Positive hidden-layer widths to evaluate.
+        target_name: Descriptive name for the target function.
+        run_name: Unique label for this parameter setting.
+        seeds: Seeds used for random parameter initializations.
+        max_iterations: Maximum BFGS iterations for each initialization.
+        tolerance_grad: Gradient tolerance for BFGS stopping.
+
+    Returns:
+        A tuple containing the per-width summary DataFrame, the per-seed
+        results DataFrame, and a dictionary of selected fitted models keyed
+        by width.
+    """
+    widths = _select_widths(widths)
+    seeds = _seed_values(seeds)
+    rows = []
+    seed_rows = []
+    fitted_models = {}
+
+    for width in widths:
+        fits = train_model(
+            x_train, y_train, width=width, seeds=seeds,
+            max_iterations=max_iterations, tolerance_grad=tolerance_grad,
+        )
+        test_errors = []
+        for fit in fits:
+            test_error = evaluate_model(fit["parameters"], x_test, y_test)
+            test_errors.append(test_error)
+            seed_rows.append({
+                "target": target_name,
+                "run_name": run_name,
+                "model": "sigmoid network",
+                "width": width,
+                "seed": fit["seed"],
+                "train_mse": fit["final_train_mse"],
+                "converged": fit["converged"],
+                "gradient_norm": fit["gradient_norm"],
+                "test_max_error": test_error,
+            })
+
+        best_index = min(
+            range(len(fits)),
+            key=lambda index: fits[index]["final_train_mse"],
+        )
+        best_fit = fits[best_index]
+        fitted_models[width] = best_fit
+        rows.append({
+            "target": target_name,
+            "run_name": run_name,
+            "model": "sigmoid network",
+            "width": width,
+            "best_seed": best_fit["seed"],
+            "train_mse": best_fit["final_train_mse"],
+            "gradient_norm": best_fit["gradient_norm"],
+            "test_max_error": test_errors[best_index],
+            "test_max_error_median": float(np.median(test_errors)),
+            "test_max_error_min": float(np.min(test_errors)),
+            "test_max_error_max": float(np.max(test_errors)),
+            "convergence_rate": float(
+                np.mean([fit["converged"] for fit in fits])
+            ),
+        })
+
+    return pd.DataFrame(rows), pd.DataFrame(seed_rows), fitted_models
+
+
+def find_minimum_width_from_results(results, epsilon):
+    """Return the smallest tested width whose selected-fit test error is below epsilon."""
+    try:
+        epsilon = float(epsilon)
+    except (TypeError, ValueError):
+        raise ValueError("epsilon must be a positive finite number") from None
+    if not np.isfinite(epsilon) or epsilon <= 0:
+        raise ValueError("epsilon must be a positive finite number")
+    required = {"width", "test_max_error"}
+    if not required.issubset(results.columns):
+        raise ValueError("results must contain width and test_max_error")
+    passing = results.loc[results["test_max_error"] < epsilon, "width"]
+    return int(passing.min()) if not passing.empty else None

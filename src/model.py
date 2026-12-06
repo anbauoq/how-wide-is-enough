@@ -4,41 +4,51 @@ import numpy as np
 import torch
 from torch import nn
 
+def split_into_depth(total_neurons, depth):
+    """Distribute total_neurons across depth layers as evenly as possible."""
+    if depth < 1 or depth > total_neurons:
+        raise ValueError("depth must be between 1 and total_neurons")
+    base, extra = divmod(total_neurons, depth)
+    return tuple(base + (1 if i < extra else 0) for i in range(depth))
 
-class ShallowNetwork(nn.Module):
-    """Map one scalar input to one output through width hidden neurons.
 
-    The activation function is either sigmoid or tanh. Input and output
-    tensors have shape (number_of_points, 1).
-    """
+class NeuralNetwork(nn.Module):
+    """Fully connected network: scalar input -> hidden layers -> scalar output."""
 
-    def __init__(self, width=32, activation="sigmoid"):
-        """Create a network with the requested width and activation.
-
-        Args:
-            width: Positive integer number of hidden neurons.
-            activation: Activation function name: sigmoid or tanh.
-        """
+    def __init__(self, hidden_sizes=(32,), activation="sigmoid"):
         super().__init__()
-        if not isinstance(width, int) or width < 1:
-            raise ValueError("width must be a positive integer")
+        if isinstance(hidden_sizes, int):
+            hidden_sizes = (hidden_sizes,)
+        hidden_sizes = tuple(hidden_sizes)
+        if not hidden_sizes or any(
+            not isinstance(h, int) or h < 1 for h in hidden_sizes
+        ):
+            raise ValueError("hidden_sizes must be positive integers")
         activations = {"tanh": nn.Tanh, "sigmoid": nn.Sigmoid}
         if activation not in activations:
             raise ValueError("activation must be 'sigmoid' or 'tanh'")
-        self.network = nn.Sequential(
-            nn.Linear(1, width), activations[activation](), nn.Linear(width, 1)
-        )
+
+        layers, in_features = [], 1
+        for h in hidden_sizes:
+            layers += [nn.Linear(in_features, h), activations[activation]()]
+            in_features = h
+        layers.append(nn.Linear(in_features, 1, bias=False))
+        self.hidden_sizes = hidden_sizes
+        self.network = nn.Sequential(*layers)
 
     def forward(self, x):
-        """Compute the network output for a batch of scalar inputs.
-
-        Args:
-            x: Input tensor with shape (number_of_points, 1).
-
-        Returns:
-            Output tensor with shape (number_of_points, 1).
-        """
         return self.network(x)
+
+
+class ShallowNetwork(NeuralNetwork):
+    """Map one scalar input to one output through width hidden neurons.
+
+    The activation function is either sigmoid or tanh. Input and output
+    tensors have shape (number_of_points, 1). """
+    def __init__(self, width=32, activation="sigmoid"):
+        if not isinstance(width, int) or width < 1:
+            raise ValueError("width must be a positive integer")
+        super().__init__((width,), activation)
 
 
 def _set_parameters(network, parameters):
@@ -48,6 +58,13 @@ def _set_parameters(network, parameters):
         network: ShallowNetwork whose weights and biases will be updated.
         parameters: One-dimensional array of parameter values in network order.
     """
+    parameters = np.asarray(parameters, dtype=float).ravel()
+    expected_size = sum(parameter.numel() for parameter in network.parameters())
+    if parameters.size != expected_size:
+        raise ValueError(
+            f"expected {expected_size} parameters, received {parameters.size}"
+        )
+
     offset = 0
     with torch.no_grad():
         for parameter in network.parameters():
@@ -86,28 +103,36 @@ def _as_tensor(values):
     return torch.as_tensor(np.asarray(values), dtype=torch.float64)
 
 
-def predict(parameters, x):
+def predict(parameters, x, activation="sigmoid", hidden_sizes=None):
     """Evaluate the network at the supplied input values.
 
     Args:
         parameters: Flat NumPy array of trained weights and biases, or a
-            ShallowNetwork instance.
+            network instance. (ShallowNetwork or NeuralNetwork)
         x: Array-like input values.
+        activation: Activation to use when parameters is a flat array.
+        hidden_sizes: Sizes of the hidden layers. If None, a single hidden layer is assumed.
 
     Returns:
         One-dimensional NumPy array of predictions.
     """
-    if isinstance(parameters, ShallowNetwork):
+    if isinstance(parameters, nn.Module):
         network = parameters
     else:
         parameters = np.asarray(parameters, dtype=float).ravel()
-        if (parameters.size - 1) % 3 != 0:
-            raise ValueError("parameters must contain weights for a shallow network")
-        width = (parameters.size - 1) // 3
-        network = ShallowNetwork(width).double()
+        if hidden_sizes is None:
+            if parameters.size == 0 or parameters.size % 3 != 0:
+                raise ValueError(
+                    "parameters must contain three values per hidden neuron"
+                )
+            hidden_sizes = (parameters.size // 3,)
+        network = NeuralNetwork(hidden_sizes, activation=activation).double()
         _set_parameters(network, parameters)
 
     network.eval()
-    x_tensor = _as_tensor(x).reshape(-1, 1)
+    parameter = next(network.parameters())
+    x_tensor = _as_tensor(x).reshape(-1, 1).to(
+        device=parameter.device, dtype=parameter.dtype
+    )
     with torch.no_grad():
         return network(x_tensor).cpu().numpy().ravel()

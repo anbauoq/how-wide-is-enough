@@ -1,0 +1,7 @@
+target,run_name,epsilon,minimum_width
+sin(8πx),sinusoidal_frequency_8pi,0.1,16.0
+sin(8πx),sinusoidal_frequency_8pi,0.01,32.0
+sin(8πx),sinusoidal_frequency_8pi,0.001,
+sin(8πx),sinusoidal_frequency_8pi,0.0001,
+sin(8πx),sinusoidal_frequency_8pi,1e-05,
+sin(8πx),sinusoidal_frequency_8pi,1e-06,

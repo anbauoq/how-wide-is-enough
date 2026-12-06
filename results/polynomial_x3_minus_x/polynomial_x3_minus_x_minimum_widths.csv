@@ -1,0 +1,7 @@
+target,run_name,epsilon,minimum_width
+x^3-x,polynomial_x3_minus_x,0.1,4.0
+x^3-x,polynomial_x3_minus_x,0.01,4.0
+x^3-x,polynomial_x3_minus_x,0.001,4.0
+x^3-x,polynomial_x3_minus_x,0.0001,4.0
+x^3-x,polynomial_x3_minus_x,1e-05,
+x^3-x,polynomial_x3_minus_x,1e-06,
