@@ -1,0 +1,3 @@
+target,run_name,total_neurons,depth,hidden_sizes,n_parameters,best_seed,train_mse,gradient_norm,test_max_error,test_max_error_median,test_max_error_min,test_max_error_max,convergence_rate
+sin(8πx),sinusoidal_frequency_8pi_depth,32,2,16x16,320,24,3.7537579745082146e-08,7.16968383503672e-05,0.001277395055141553,0.004072994760424599,0.001277395055141553,0.010270541921067447,0.0
+sin(8πx),sinusoidal_frequency_8pi_depth,64,2,32x32,1152,25,6.398190888271753e-08,5.148690624444452e-05,0.000709425502510963,0.0028446269422214092,0.000709425502510963,1.0001057668886129,0.0

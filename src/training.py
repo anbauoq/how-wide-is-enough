@@ -5,21 +5,21 @@ import torch
 from scipy.optimize import minimize
 
 from .model import (
-    ShallowNetwork,
+    NeuralNetwork,
     _as_tensor,
     _parameter_values,
     _set_parameters,
 )
 
 
-def train_model(x_train, y_train, width, seeds=range(21, 31),
+def train_model(x_train, y_train, hidden_sizes, seeds=range(21, 31),
                 max_iterations=5000, tolerance_grad=1e-8):
     """Train one network for each random initialization seed.
 
     Args:
         x_train: Training input values.
         y_train: Target values corresponding to x_train.
-        width: Number of hidden neurons in each network.
+        hidden_sizes: Sizes of the hidden layers.
         seeds: Seeds used to create random parameter initializations.
         max_iterations: Maximum number of BFGS iterations for each start.
         tolerance_grad: Gradient tolerance for BFGS stopping.
@@ -44,15 +44,12 @@ def train_model(x_train, y_train, width, seeds=range(21, 31),
     fits = []
 
     for seed in seeds:
+        network = NeuralNetwork(hidden_sizes).double()
         rng = np.random.default_rng(seed)
-        input_weights = rng.normal(0.0, 1.0, width)
-        hidden_biases = rng.normal(0.0, 1.0, width)
-        output_weights = rng.normal(0.0, 1.0, width)
-        initial = np.concatenate(
-            [input_weights, hidden_biases, output_weights]
-        )
-
-        network = ShallowNetwork(width).double()
+        initial = np.concatenate([
+            rng.normal(0.0, 1.0, parameter.numel())
+            for parameter in network.parameters()
+        ])
         training_mse_history = []
 
         def loss_only(parameters):
@@ -86,13 +83,15 @@ def train_model(x_train, y_train, width, seeds=range(21, 31),
         )
 
         if result.nit >= max_iterations:
+            sizes = network.hidden_sizes
+            architecture = str(sizes[0]) if len(sizes) == 1 else str(sizes)
             status = (
                 "converged at the limit"
                 if result.success else "did not converge before the limit"
             )
             print(
                 f"BFGS reached the {max_iterations}-iteration limit for "
-                f"width {width}, seed {seed}; it {status}."
+                f"hidden sizes {architecture}, seed {seed}; it {status}."
             )
 
         fits.append({
@@ -101,6 +100,7 @@ def train_model(x_train, y_train, width, seeds=range(21, 31),
             "converged": bool(result.success),
             "gradient_norm": float(np.linalg.norm(result.jac)),
             "training_mse_history": training_mse_history,
+            "hidden_sizes": network.hidden_sizes,
             "seed": seed,
         })
 
