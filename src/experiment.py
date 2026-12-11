@@ -4,11 +4,7 @@ import numpy as np
 import pandas as pd
 
 from .functions import affine, exponential, polynomial, sinusoidal, absolute, blanc_manger
-<<<<<<< Updated upstream
 from .model import predict, split_into_depth
-=======
-from .model import predict
->>>>>>> Stashed changes
 from .training import train_model
 
 
@@ -34,14 +30,10 @@ def generate_data(target, n_train=1000, n_test=10000,
             target_params={"amplitude": 2.0, "frequency": 3.0, "offset": 1.0},
         )
     """
-<<<<<<< Updated upstream
     allowed_targets = (affine, exponential, polynomial, sinusoidal,absolute, blanc_manger)
-=======
-    allowed_targets = (affine, exponential, polynomial, sinusoidal, absolute, blanc_manger)
->>>>>>> Stashed changes
     if not any(target is function for function in allowed_targets):
         raise ValueError(
-            "target must be affine, exponential, polynomial, sinusoidal,absolute value or blancmange"
+            "target must be affine, exponential, polynomial, or sinusoidal"
         )
 
     if target_params is None:
