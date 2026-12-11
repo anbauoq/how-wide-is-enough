@@ -3,8 +3,8 @@
 import numpy as np
 import pandas as pd
 
-from .functions import affine, exponential, polynomial, sinusoidal
-from .model import predict
+from .functions import affine, exponential, polynomial, sinusoidal, absolute, blanc_manger
+from .model import predict, split_into_depth
 from .training import train_model
 
 
@@ -30,7 +30,7 @@ def generate_data(target, n_train=1000, n_test=10000,
             target_params={"amplitude": 2.0, "frequency": 3.0, "offset": 1.0},
         )
     """
-    allowed_targets = (affine, exponential, polynomial, sinusoidal)
+    allowed_targets = (affine, exponential, polynomial, sinusoidal,absolute, blanc_manger)
     if not any(target is function for function in allowed_targets):
         raise ValueError(
             "target must be affine, exponential, polynomial, or sinusoidal"
@@ -50,18 +50,19 @@ def generate_data(target, n_train=1000, n_test=10000,
     return data
 
 
-def evaluate_model(parameters, x_test, y_test):
+def evaluate_model(parameters, x_test, y_test, hidden_sizes=None):
     """Calculate the largest absolute prediction error on test data.
 
     Args:
         parameters: Trained network parameters used by predict.
         x_test: Test input values.
         y_test: Correct target values for x_test.
+        hidden_sizes: Hidden layer sizes of the network; None means one layer.
 
     Returns:
         The largest absolute prediction error as a float.
     """
-    predictions = predict(parameters, x_test)
+    predictions = predict(parameters, x_test, hidden_sizes=hidden_sizes)
     return float(np.max(np.abs(predictions - y_test)))
 
 
@@ -135,11 +136,11 @@ def find_minimum_width(x_train, y_train, x_test, y_test, epsilon, max_width,
 
     for width in (2 ** exponent for exponent in range(max_width.bit_length())):
         fits = train_model(
-            x_train, y_train, width=width, seeds=seeds,
+            x_train, y_train, hidden_sizes=(width,), seeds=seeds,
             max_iterations=max_iterations, tolerance_grad=tolerance_grad,
         )
         best_fit = min(fits, key=lambda fit: fit["final_train_mse"])
-        test_error = evaluate_model(best_fit["parameters"], x_test, y_test)
+        test_error = evaluate_model(best_fit["parameters"], x_test, y_test, hidden_sizes=(width,))
         if test_error < epsilon:
             return width
 
@@ -182,12 +183,12 @@ def evaluate_widths(x_train, y_train, x_test, y_test, widths,
 
     for width in widths:
         fits = train_model(
-            x_train, y_train, width=width, seeds=seeds,
+            x_train, y_train, hidden_sizes=(width,), seeds=seeds,
             max_iterations=max_iterations, tolerance_grad=tolerance_grad,
         )
         test_errors = []
         for fit in fits:
-            test_error = evaluate_model(fit["parameters"], x_test, y_test)
+            test_error = evaluate_model(fit["parameters"], x_test, y_test, hidden_sizes=(width,))
             test_errors.append(test_error)
             seed_rows.append({
                 "target": target_name,
@@ -222,6 +223,69 @@ def evaluate_widths(x_train, y_train, x_test, y_test, widths,
             "convergence_rate": float(
                 np.mean([fit["converged"] for fit in fits])
             ),
+        })
+
+    return pd.DataFrame(rows), pd.DataFrame(seed_rows), fitted_models
+
+def evaluate_depths(x_train, y_train, x_test, y_test, total_neurons, depths,
+                    target_name="target", run_name="run",
+                    seeds=range(21, 31), max_iterations=5000,
+                    tolerance_grad=1e-8):
+    """Train and evaluate the same neuron budget split over several depths.
+
+    Returns:
+        A tuple containing the per-depth summary DataFrame, the per-seed
+        DataFrame, and a dictionary of selected fits keyed by depth.
+    """
+    seeds = _seed_values(seeds)
+    rows, seed_rows, fitted_models = [], [], {}
+
+    for depth in depths:
+        hidden_sizes = split_into_depth(total_neurons, depth)
+        label = "x".join(str(h) for h in hidden_sizes)
+        fits = train_model(
+            x_train, y_train, hidden_sizes, seeds=seeds,
+            max_iterations=max_iterations, tolerance_grad=tolerance_grad,
+        )
+        test_errors = [
+            evaluate_model(fit["parameters"], x_test, y_test, hidden_sizes)
+            for fit in fits
+        ]
+        for fit, test_error in zip(fits, test_errors):
+            seed_rows.append({
+                "target": target_name,
+                "run_name": run_name,
+                "total_neurons": total_neurons,
+                "depth": depth,
+                "hidden_sizes": label,
+                "n_parameters": fit["parameters"].size,
+                "seed": fit["seed"],
+                "train_mse": fit["final_train_mse"],
+                "converged": fit["converged"],
+                "gradient_norm": fit["gradient_norm"],
+                "test_max_error": test_error,
+            })
+
+        best_index = min(
+            range(len(fits)), key=lambda i: fits[i]["final_train_mse"]
+        )
+        best_fit = fits[best_index]
+        fitted_models[depth] = best_fit
+        rows.append({
+            "target": target_name,
+            "run_name": run_name,
+            "total_neurons": total_neurons,
+            "depth": depth,
+            "hidden_sizes": label,
+            "n_parameters": best_fit["parameters"].size,
+            "best_seed": best_fit["seed"],
+            "train_mse": best_fit["final_train_mse"],
+            "gradient_norm": best_fit["gradient_norm"],
+            "test_max_error": test_errors[best_index],
+            "test_max_error_median": float(np.median(test_errors)),
+            "test_max_error_min": float(np.min(test_errors)),
+            "test_max_error_max": float(np.max(test_errors)),
+            "convergence_rate": float(np.mean([f["converged"] for f in fits])),
         })
 
     return pd.DataFrame(rows), pd.DataFrame(seed_rows), fitted_models
