@@ -24,9 +24,9 @@ class NeuralNetwork(nn.Module):
             not isinstance(h, int) or h < 1 for h in hidden_sizes
         ):
             raise ValueError("hidden_sizes must be positive integers")
-        activations = {"tanh": nn.Tanh, "sigmoid": nn.Sigmoid}
+        activations = {"relu": nn.ReLU, "sigmoid": nn.Sigmoid}
         if activation not in activations:
-            raise ValueError("activation must be 'sigmoid' or 'tanh'")
+            raise ValueError("activation must be 'sigmoid' or 'relu'")
 
         layers, in_features = [], 1
         for h in hidden_sizes:
@@ -43,7 +43,7 @@ class NeuralNetwork(nn.Module):
 class ShallowNetwork(NeuralNetwork):
     """Map one scalar input to one output through width hidden neurons.
 
-    The activation function is either sigmoid or tanh. Input and output
+    The activation function is either sigmoid or ReLU. Input and output
     tensors have shape (number_of_points, 1). """
     def __init__(self, width=32, activation="sigmoid"):
         if not isinstance(width, int) or width < 1:
@@ -136,3 +136,26 @@ def predict(parameters, x, activation="sigmoid", hidden_sizes=None):
     )
     with torch.no_grad():
         return network(x_tensor).cpu().numpy().ravel()
+
+
+def network_saturation(network, x, low=0.02, high=0.98):
+    """Return saturation statistics during training. 
+       This analysis is mainly used for deep networks.
+
+    Sigmoid: saturated means activation outside [low, high].
+    ReLU: saturated means activation <= 0 (inactive).
+    """
+    h = _as_tensor(x).reshape(-1, 1)
+    flags = []
+    with torch.no_grad():
+        for module in network.network:
+            h = module(h)
+            if isinstance(module, nn.Sigmoid):
+                flags.append((h < low) | (h > high))
+            elif isinstance(module, nn.ReLU):
+                flags.append(h <= 0)
+    saturated = torch.cat(flags, dim=1)  
+    return {
+        "saturated_fraction": saturated.double().mean().item(),
+        "always_saturated_neurons": saturated.all(dim=0).double().mean().item(),
+    }

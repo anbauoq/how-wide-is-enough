@@ -50,7 +50,7 @@ def generate_data(target, n_train=1000, n_test=10000,
     return data
 
 
-def evaluate_model(parameters, x_test, y_test, hidden_sizes=None):
+def evaluate_model(parameters, x_test, y_test, hidden_sizes=None,activation="sigmoid"):
     """Calculate the largest absolute prediction error on test data.
 
     Args:
@@ -62,7 +62,7 @@ def evaluate_model(parameters, x_test, y_test, hidden_sizes=None):
     Returns:
         The largest absolute prediction error as a float.
     """
-    predictions = predict(parameters, x_test, hidden_sizes=hidden_sizes)
+    predictions = predict(parameters, x_test,activation=activation, hidden_sizes=hidden_sizes)
     return float(np.max(np.abs(predictions - y_test)))
 
 
@@ -100,7 +100,7 @@ def _select_widths(widths):
 
 def find_minimum_width(x_train, y_train, x_test, y_test, epsilon, max_width,
                        seeds=range(21, 31), max_iterations=5000,
-                       tolerance_grad=1e-8):
+                       tolerance_grad=1e-8, activation="sigmoid"):
     """Find the first power-of-two width whose selected fit meets epsilon.
 
     For each width, all requested seeds are trained and the fit with the
@@ -137,10 +137,10 @@ def find_minimum_width(x_train, y_train, x_test, y_test, epsilon, max_width,
     for width in (2 ** exponent for exponent in range(max_width.bit_length())):
         fits = train_model(
             x_train, y_train, hidden_sizes=(width,), seeds=seeds,
-            max_iterations=max_iterations, tolerance_grad=tolerance_grad,
+            max_iterations=max_iterations, tolerance_grad=tolerance_grad,activation=activation
         )
         best_fit = min(fits, key=lambda fit: fit["final_train_mse"])
-        test_error = evaluate_model(best_fit["parameters"], x_test, y_test, hidden_sizes=(width,))
+        test_error = evaluate_model(best_fit["parameters"], x_test, y_test, hidden_sizes=(width,),activation=activation)
         if test_error < epsilon:
             return width
 
@@ -150,7 +150,7 @@ def find_minimum_width(x_train, y_train, x_test, y_test, epsilon, max_width,
 def evaluate_widths(x_train, y_train, x_test, y_test, widths,
                     target_name="target", run_name="run",
                     seeds=range(21, 31), max_iterations=5000,
-                    tolerance_grad=1e-8):
+                    tolerance_grad=1e-8, activation="sigmoid"):
     """Train and evaluate every seed for each requested hidden-layer width.
 
     The reported test_max_error and fitted model at each width come from the
@@ -184,11 +184,11 @@ def evaluate_widths(x_train, y_train, x_test, y_test, widths,
     for width in widths:
         fits = train_model(
             x_train, y_train, hidden_sizes=(width,), seeds=seeds,
-            max_iterations=max_iterations, tolerance_grad=tolerance_grad,
+            max_iterations=max_iterations, tolerance_grad=tolerance_grad, activation=activation
         )
         test_errors = []
         for fit in fits:
-            test_error = evaluate_model(fit["parameters"], x_test, y_test, hidden_sizes=(width,))
+            test_error = evaluate_model(fit["parameters"], x_test, y_test, hidden_sizes=(width,), activation=activation)
             test_errors.append(test_error)
             seed_rows.append({
                 "target": target_name,
@@ -230,7 +230,7 @@ def evaluate_widths(x_train, y_train, x_test, y_test, widths,
 def evaluate_depths(x_train, y_train, x_test, y_test, total_neurons, depths,
                     target_name="target", run_name="run",
                     seeds=range(21, 31), max_iterations=5000,
-                    tolerance_grad=1e-8):
+                    tolerance_grad=1e-8, activation="sigmoid"):
     """Train and evaluate the same neuron budget split over several depths.
 
     Returns:
@@ -245,10 +245,10 @@ def evaluate_depths(x_train, y_train, x_test, y_test, total_neurons, depths,
         label = "x".join(str(h) for h in hidden_sizes)
         fits = train_model(
             x_train, y_train, hidden_sizes, seeds=seeds,
-            max_iterations=max_iterations, tolerance_grad=tolerance_grad,
+            max_iterations=max_iterations, tolerance_grad=tolerance_grad, activation=activation
         )
         test_errors = [
-            evaluate_model(fit["parameters"], x_test, y_test, hidden_sizes)
+            evaluate_model(fit["parameters"], x_test, y_test, hidden_sizes, activation=activation)
             for fit in fits
         ]
         for fit, test_error in zip(fits, test_errors):
