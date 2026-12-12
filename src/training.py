@@ -9,11 +9,13 @@ from .model import (
     _as_tensor,
     _parameter_values,
     _set_parameters,
+    network_saturation
 )
 
 
+
 def train_model(x_train, y_train, hidden_sizes, seeds=range(21, 31),
-                max_iterations=5000, tolerance_grad=1e-8):
+                max_iterations=5000, tolerance_grad=1e-8,activation="sigmoid"):
     """Train one network for each random initialization seed.
 
     Args:
@@ -44,14 +46,29 @@ def train_model(x_train, y_train, hidden_sizes, seeds=range(21, 31),
     fits = []
 
     for seed in seeds:
-        network = NeuralNetwork(hidden_sizes).double()
+        network = NeuralNetwork(hidden_sizes, activation=activation).double()
         rng = np.random.default_rng(seed)
-        initial = np.concatenate([
-            rng.normal(0.0, 1.0, parameter.numel())
-            for parameter in network.parameters()
-        ])
+        # We implement He initialization for ReLU activations only.
+        if activation == "relu":
+                    params = []
+                    for parameter in network.parameters():
+                        if parameter.ndim == 2: 
+                            fan_in = parameter.shape[1]
+                            std = np.sqrt(2.0 / fan_in)
+                            params.append(rng.normal(0.0, std, parameter.numel()))
+                        else:  
+                            params.append(np.full(parameter.numel(), 0.1))
+                    initial = np.concatenate(params) 
+        else:       
+            initial = np.concatenate([
+                rng.normal(0.0, 1.0, parameter.numel())
+                for parameter in network.parameters()
+            ])
         training_mse_history = []
-
+        gradient_norm_history = []
+        layer_gradient_history = []
+        saturation_history = []
+        
         def loss_only(parameters):
             """Calculate MSE without building a gradient graph."""
             _set_parameters(network, parameters)
@@ -69,10 +86,17 @@ def train_model(x_train, y_train, hidden_sizes, seeds=range(21, 31),
             return float(loss.detach()), _parameter_values(network, "grad")
 
         def record_training_mse(parameters):
-            """Record the MSE after a BFGS update without computing gradients."""
-            training_mse_history.append(loss_only(parameters))
+            """Record MSE, gradient norms and saturation at one iteration."""
+            loss, gradient = loss_and_gradient(parameters)
+            training_mse_history.append(loss)
+            gradient_norm_history.append(float(np.linalg.norm(gradient)))
+            layer_gradient_history.append(
+                [float(p.grad.norm()) for p in network.parameters()]
+            )
+            saturation_history.append(network_saturation(network, x_train))
 
-        training_mse_history.append(loss_only(initial))
+        record_training_mse(initial)
+
         result = minimize(
             loss_and_gradient,
             initial,
@@ -81,6 +105,12 @@ def train_model(x_train, y_train, hidden_sizes, seeds=range(21, 31),
             callback=record_training_mse,
             options={"maxiter": max_iterations, "gtol": tolerance_grad},
         )
+        # calculcating final train MAE for evaluation
+        _set_parameters(network, result.x)
+        with torch.no_grad():
+            final_mae = float(
+                torch.mean(torch.abs(network(x_tensor) - y_tensor)).item()
+            )
 
         if result.nit >= max_iterations:
             sizes = network.hidden_sizes
@@ -97,10 +127,15 @@ def train_model(x_train, y_train, hidden_sizes, seeds=range(21, 31),
         fits.append({
             "parameters": result.x,
             "final_train_mse": float(result.fun),
+            "final_train_mae": final_mae,
             "converged": bool(result.success),
             "gradient_norm": float(np.linalg.norm(result.jac)),
             "training_mse_history": training_mse_history,
+            "gradient_norm_history": gradient_norm_history,
+            "layer_gradient_history": layer_gradient_history,
+            "saturation_history": saturation_history,
             "hidden_sizes": network.hidden_sizes,
+            "activation": activation,
             "seed": seed,
         })
 

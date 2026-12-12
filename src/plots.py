@@ -13,6 +13,17 @@ def _fit_label(key, fit):
         return f"Width {sizes[0]}"
     return f"Depth {len(sizes)} ({'x'.join(str(s) for s in sizes)})"
 
+
+def _predict_fit(fit, x):
+    """Predict using the architecture and activation stored with a fitted model."""
+    return predict(
+        fit["parameters"],
+        x,
+        hidden_sizes=fit.get("hidden_sizes"),
+        activation=fit.get("activation", "sigmoid"),
+    )
+
+
 def _choose_widths(available_widths, widths_to_plot):
     available = set(available_widths)
     if widths_to_plot is None:
@@ -147,7 +158,7 @@ def plot_predictions_vs_actual(fitted_models, x_test, y_test, widths_to_plot=Non
             for index, width in enumerate(available_widths)
         }
     for width in widths:
-        prediction = predict(fitted_models[width]["parameters"], x,hidden_sizes=fitted_models[width].get("hidden_sizes"))
+        prediction = _predict_fit(fitted_models[width], x)
         if not np.isfinite(prediction).all():
             raise ValueError(f"predictions for width {width} must be finite")
         ax.plot(x[order], prediction[order], color=color_by_width[width], linewidth=1.5,
@@ -174,7 +185,7 @@ def plot_signed_residuals(fitted_models, x_test, y_test, widths_to_plot=None,
     )
     residuals = []
     for idx, width in enumerate(widths):
-        prediction = predict(fitted_models[width]["parameters"], x,hidden_sizes=fitted_models[width].get("hidden_sizes"))
+        prediction = _predict_fit(fitted_models[width], x)
         if not np.isfinite(prediction).all():
             raise ValueError(f"predictions for width {width} must be finite")
         residual = prediction - actual
