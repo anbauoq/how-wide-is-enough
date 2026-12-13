@@ -136,26 +136,3 @@ def predict(parameters, x, activation="sigmoid", hidden_sizes=None):
     )
     with torch.no_grad():
         return network(x_tensor).cpu().numpy().ravel()
-
-
-def network_saturation(network, x, low=0.02, high=0.98):
-    """Return saturation statistics during training. 
-       This analysis is mainly used for deep networks.
-
-    Sigmoid: saturated means activation outside [low, high].
-    ReLU: saturated means activation <= 0 (inactive).
-    """
-    h = _as_tensor(x).reshape(-1, 1)
-    flags = []
-    with torch.no_grad():
-        for module in network.network:
-            h = module(h)
-            if isinstance(module, nn.Sigmoid):
-                flags.append((h < low) | (h > high))
-            elif isinstance(module, nn.ReLU):
-                flags.append(h <= 0)
-    saturated = torch.cat(flags, dim=1)  
-    return {
-        "saturated_fraction": saturated.double().mean().item(),
-        "always_saturated_neurons": saturated.all(dim=0).double().mean().item(),
-    }

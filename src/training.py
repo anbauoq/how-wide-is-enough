@@ -9,7 +9,6 @@ from .model import (
     _as_tensor,
     _parameter_values,
     _set_parameters,
-    network_saturation
 )
 
 
@@ -28,8 +27,8 @@ def train_model(x_train, y_train, hidden_sizes, seeds=range(21, 31),
 
     Returns:
         A list of dictionaries, one per seed. Each dictionary contains the
-        fitted parameters, final training MSE, optimizer success flag,
-        gradient norm, training MSE history, and initialization seed.
+        fitted parameters, final training MSE and MAE, optimizer success
+        flag, training MSE history, and initialization seed.
 
     Raises:
         ValueError: If seeds contains no values.
@@ -65,9 +64,6 @@ def train_model(x_train, y_train, hidden_sizes, seeds=range(21, 31),
                 for parameter in network.parameters()
             ])
         training_mse_history = []
-        gradient_norm_history = []
-        layer_gradient_history = []
-        saturation_history = []
         
         def loss_only(parameters):
             """Calculate MSE without building a gradient graph."""
@@ -86,14 +82,8 @@ def train_model(x_train, y_train, hidden_sizes, seeds=range(21, 31),
             return float(loss.detach()), _parameter_values(network, "grad")
 
         def record_training_mse(parameters):
-            """Record MSE, gradient norms and saturation at one iteration."""
-            loss, gradient = loss_and_gradient(parameters)
-            training_mse_history.append(loss)
-            gradient_norm_history.append(float(np.linalg.norm(gradient)))
-            layer_gradient_history.append(
-                [float(p.grad.norm()) for p in network.parameters()]
-            )
-            saturation_history.append(network_saturation(network, x_train))
+            """Record the training MSE at one iteration."""
+            training_mse_history.append(loss_only(parameters))
 
         record_training_mse(initial)
 
@@ -131,9 +121,6 @@ def train_model(x_train, y_train, hidden_sizes, seeds=range(21, 31),
             "converged": bool(result.success),
             "gradient_norm": float(np.linalg.norm(result.jac)),
             "training_mse_history": training_mse_history,
-            "gradient_norm_history": gradient_norm_history,
-            "layer_gradient_history": layer_gradient_history,
-            "saturation_history": saturation_history,
             "hidden_sizes": network.hidden_sizes,
             "activation": activation,
             "seed": seed,

@@ -42,6 +42,48 @@ def _choose_widths(available_widths, widths_to_plot):
     return tuple(sorted(selected))
 
 
+def _fit_key_sort_key(key):
+    return (1, key) if isinstance(key, tuple) else (0, key)
+
+
+def _choose_fit_keys(available_keys, keys_to_plot):
+    available = set(available_keys)
+    if keys_to_plot is None:
+        selected = tuple(sorted(available, key=_fit_key_sort_key))
+    else:
+        selected = tuple(keys_to_plot)
+    if not selected:
+        raise ValueError("at least one fitted model must be available to plot")
+    if any(
+        not (
+            isinstance(key, (int, np.integer))
+            and not isinstance(key, (bool, np.bool_))
+            and key >= 1
+        )
+        and not (
+            isinstance(key, tuple)
+            and key
+            and all(
+                isinstance(size, (int, np.integer))
+                and not isinstance(size, (bool, np.bool_))
+                and size >= 1
+                for size in key
+            )
+        )
+        for key in selected
+    ):
+        raise ValueError("model keys must be positive widths or architecture tuples")
+    if len(set(selected)) != len(selected):
+        raise ValueError("model keys to plot must not contain duplicates")
+    missing = set(selected) - available
+    if missing:
+        raise ValueError(
+            f"no fitted results are available for model keys: "
+            f"{sorted(missing, key=repr)}"
+        )
+    return tuple(sorted(selected, key=_fit_key_sort_key))
+
+
 def _test_arrays(x_test, y_test):
     x = np.asarray(x_test, dtype=float).ravel()
     y = np.asarray(y_test, dtype=float).ravel()
@@ -141,7 +183,7 @@ def plot_predictions_vs_actual(fitted_models, x_test, y_test, widths_to_plot=Non
                                title="Predictions and actual test data"):
     """Overlay selected model predictions and actual test values against x."""
     x, actual, order = _test_arrays(x_test, y_test)
-    widths = _choose_widths(fitted_models, widths_to_plot)
+    widths = _choose_fit_keys(fitted_models, widths_to_plot)
 
     fig, ax = plt.subplots(figsize=(8, 4.5), layout="constrained")
     ax.scatter(x[order], actual[order], color="black", s=10, alpha=0.45,
@@ -149,7 +191,7 @@ def plot_predictions_vs_actual(fitted_models, x_test, y_test, widths_to_plot=Non
     if len(widths) == 1:
         color_by_width = {widths[0]: "red"}
     else:
-        available_widths = sorted(fitted_models)
+        available_widths = sorted(fitted_models, key=_fit_key_sort_key)
         palette = plt.get_cmap(
             "tab10" if len(available_widths) <= 10 else "tab20"
         ).colors
@@ -177,7 +219,7 @@ def plot_signed_residuals(fitted_models, x_test, y_test, widths_to_plot=None,
     The legend reports each width's mean squared residual over the test data.
     """
     x, actual, order = _test_arrays(x_test, y_test)
-    widths = _choose_widths(fitted_models, widths_to_plot)
+    widths = _choose_fit_keys(fitted_models, widths_to_plot)
 
     fig, (ax, zoom_ax) = plt.subplots(
         2, 1, figsize=(8, 7), sharex=True,
@@ -231,7 +273,7 @@ def plot_training_mse_convergence(fitted_models, widths_to_plot=None,
     The initial MSE is recorded at index zero and omitted because zero cannot
     be displayed on a logarithmic x-axis.
     """
-    widths = _choose_widths(fitted_models, widths_to_plot)
+    widths = _choose_fit_keys(fitted_models, widths_to_plot)
     fig, ax = plt.subplots(figsize=(8, 4.5), layout="constrained")
     for idx, width in enumerate(widths):
         history = np.asarray(

@@ -1,0 +1,7 @@
+target,run_name,epsilon,minimum_width
+absolute_value,absolute_value,0.1,4.0
+absolute_value,absolute_value,0.01,8.0
+absolute_value,absolute_value,0.001,
+absolute_value,absolute_value,0.0001,
+absolute_value,absolute_value,1e-05,
+absolute_value,absolute_value,1e-06,

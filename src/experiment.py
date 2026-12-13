@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 from .functions import affine, exponential, polynomial, sinusoidal, absolute, blanc_manger
-from .model import predict, split_into_depth
+from .model import predict
 from .training import train_model
 
 
@@ -74,6 +74,38 @@ def _seed_values(seeds):
         raise ValueError("seeds must contain at least one seed") from None
     if not values:
         raise ValueError("seeds must contain at least one seed")
+    return values
+
+
+def _select_architectures(architectures):
+    """Validate and return unique, nonempty hidden-layer size tuples."""
+    try:
+        values = tuple(tuple(architecture) for architecture in architectures)
+    except TypeError:
+        raise ValueError(
+            "architectures must contain tuples of positive integers"
+        ) from None
+    if not values:
+        raise ValueError("architectures must contain at least one architecture")
+    if any(
+        not architecture
+        or any(
+            not isinstance(size, (int, np.integer))
+            or isinstance(size, (bool, np.bool_))
+            or size < 1
+            for size in architecture
+        )
+        for architecture in values
+    ):
+        raise ValueError(
+            "architectures must contain nonempty tuples of positive integers"
+        )
+    values = tuple(
+        tuple(int(size) for size in architecture)
+        for architecture in values
+    )
+    if len(set(values)) != len(values):
+        raise ValueError("architectures must not contain duplicates")
     return values
 
 
@@ -227,21 +259,23 @@ def evaluate_widths(x_train, y_train, x_test, y_test, widths,
 
     return pd.DataFrame(rows), pd.DataFrame(seed_rows), fitted_models
 
-def evaluate_depths(x_train, y_train, x_test, y_test, total_neurons, depths,
+def evaluate_depths(x_train, y_train, x_test, y_test, architectures,
                     target_name="target", run_name="run",
                     seeds=range(21, 31), max_iterations=5000,
                     tolerance_grad=1e-8, activation="sigmoid"):
-    """Train and evaluate the same neuron budget split over several depths.
+    """Train and evaluate explicitly specified hidden-layer architectures.
 
     Returns:
         A tuple containing the per-depth summary DataFrame, the per-seed
-        DataFrame, and a dictionary of selected fits keyed by depth.
+        DataFrame, and a dictionary of selected fits keyed by architecture.
     """
+    architectures = _select_architectures(architectures)
     seeds = _seed_values(seeds)
     rows, seed_rows, fitted_models = [], [], {}
 
-    for depth in depths:
-        hidden_sizes = split_into_depth(total_neurons, depth)
+    for hidden_sizes in architectures:
+        depth = len(hidden_sizes)
+        total_neurons = sum(hidden_sizes)
         label = "x".join(str(h) for h in hidden_sizes)
         fits = train_model(
             x_train, y_train, hidden_sizes, seeds=seeds,
@@ -270,7 +304,7 @@ def evaluate_depths(x_train, y_train, x_test, y_test, total_neurons, depths,
             range(len(fits)), key=lambda i: fits[i]["final_train_mse"]
         )
         best_fit = fits[best_index]
-        fitted_models[depth] = best_fit
+        fitted_models[hidden_sizes] = best_fit
         rows.append({
             "target": target_name,
             "run_name": run_name,
