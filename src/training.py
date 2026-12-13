@@ -1,4 +1,4 @@
-"""BFGS training routines for the shallow network."""
+"""BFGS training for fully connected networks."""
 
 import numpy as np
 import torch
@@ -9,31 +9,58 @@ from .model import (
     _as_tensor,
     _parameter_values,
     _set_parameters,
-    network_saturation
+    network_saturation,
 )
 
 
+def _initialize_network(network, seed, initialization):
+    """Set network parameters using the selected seeded initialization."""
+    rng = np.random.default_rng(seed)
+    initial_parts = []
 
-def train_model(x_train, y_train, hidden_sizes, seeds=range(21, 31),
-                max_iterations=5000, tolerance_grad=1e-8,activation="sigmoid"):
-    """Train one network for each random initialization seed.
+    for layer in network.network:
+        if not isinstance(layer, torch.nn.Linear):
+            continue
 
-    Args:
-        x_train: Training input values.
-        y_train: Target values corresponding to x_train.
-        hidden_sizes: Sizes of the hidden layers.
-        seeds: Seeds used to create random parameter initializations.
-        max_iterations: Maximum number of BFGS iterations for each start.
-        tolerance_grad: Gradient tolerance for BFGS stopping.
+        if initialization == "kaiming":
+            weight_std = np.sqrt(2.0 / layer.weight.shape[1])
+        else:
+            weight_std = 1.0
+        initial_parts.append(rng.normal(0.0, weight_std, layer.weight.numel()))
+        if layer.bias is not None:
+            if initialization == "kaiming":
+                initial_parts.append(np.full(layer.bias.numel(), 0.1))
+            else:
+                initial_parts.append(rng.normal(0.0, 1.0, layer.bias.numel()))
 
-    Returns:
-        A list of dictionaries, one per seed. Each dictionary contains the
-        fitted parameters, final training MSE, optimizer success flag,
-        gradient norm, training MSE history, and initialization seed.
+    initial = np.concatenate(initial_parts)
+    _set_parameters(network, initial)
+    return initial
 
-    Raises:
-        ValueError: If seeds contains no values.
+
+def train_model_adam(
+    x_train,
+    y_train,
+    hidden_sizes,
+    seeds=range(21, 31),
+    learning_rate=0.01,
+    epochs=2000,
+    activation="sigmoid",
+    initialization="normal",
+):
+    """Train one network per seed with full-batch Adam.
+
+    The training history contains the MSE after each update, starting with
+    the initial MSE at epoch zero.
     """
+    if learning_rate <= 0:
+        raise ValueError("learning_rate must be positive")
+    if not isinstance(epochs, int) or isinstance(epochs, bool) or epochs < 1:
+        raise ValueError("epochs must be a positive integer")
+    if initialization not in {"normal", "kaiming"}:
+        raise ValueError("initialization must be 'normal' or 'kaiming'")
+    if initialization == "kaiming" and activation != "relu":
+        raise ValueError("kaiming initialization is only supported with ReLU")
     try:
         seeds = tuple(seeds)
     except TypeError:
@@ -41,34 +68,119 @@ def train_model(x_train, y_train, hidden_sizes, seeds=range(21, 31),
     if not seeds:
         raise ValueError("seeds must contain at least one seed")
 
-    x_tensor = _as_tensor(x_train).reshape(-1, 1)
-    y_tensor = _as_tensor(y_train).reshape(-1, 1)
+    x_values = np.asarray(x_train, dtype=float).ravel()
+    y_values = np.asarray(y_train, dtype=float).ravel()
+    if x_values.size == 0 or x_values.shape != y_values.shape:
+        raise ValueError("x_train and y_train must have the same nonempty shape")
+    if not np.isfinite(x_values).all() or not np.isfinite(y_values).all():
+        raise ValueError("training data must contain only finite values")
+
+    x_tensor = _as_tensor(x_values).reshape(-1, 1)
+    y_tensor = _as_tensor(y_values).reshape(-1, 1)
     fits = []
 
     for seed in seeds:
         network = NeuralNetwork(hidden_sizes, activation=activation).double()
-        rng = np.random.default_rng(seed)
-        # We implement He initialization for ReLU activations only.
-        if activation == "relu":
-                    params = []
-                    for parameter in network.parameters():
-                        if parameter.ndim == 2: 
-                            fan_in = parameter.shape[1]
-                            std = np.sqrt(2.0 / fan_in)
-                            params.append(rng.normal(0.0, std, parameter.numel()))
-                        else:  
-                            params.append(np.full(parameter.numel(), 0.1))
-                    initial = np.concatenate(params) 
-        else:       
-            initial = np.concatenate([
-                rng.normal(0.0, 1.0, parameter.numel())
-                for parameter in network.parameters()
-            ])
+        _initialize_network(network, seed, initialization)
+        optimizer = torch.optim.Adam(network.parameters(), lr=learning_rate)
+        with torch.no_grad():
+            initial_loss = torch.mean((network(x_tensor) - y_tensor) ** 2)
+        training_mse_history = [float(initial_loss.item())]
+
+        for _ in range(epochs):
+            optimizer.zero_grad(set_to_none=True)
+            loss = torch.mean((network(x_tensor) - y_tensor) ** 2)
+            loss.backward()
+            optimizer.step()
+            with torch.no_grad():
+                loss = torch.mean((network(x_tensor) - y_tensor) ** 2)
+            training_mse_history.append(float(loss.item()))
+
+        optimizer.zero_grad(set_to_none=True)
+        final_loss = torch.mean((network(x_tensor) - y_tensor) ** 2)
+        final_loss.backward()
+
+        fits.append({
+            "parameters": _parameter_values(network, "data"),
+            "final_train_mse": float(final_loss.detach()),
+            "gradient_norm": float(
+                np.linalg.norm(_parameter_values(network, "grad"))
+            ),
+            "training_mse_history": training_mse_history,
+            "hidden_sizes": network.hidden_sizes,
+            "activation": activation,
+            "initialization": initialization,
+            "seed": seed,
+        })
+
+    return fits
+
+
+def train_model(
+    x_train,
+    y_train,
+    hidden_sizes,
+    seeds=range(21, 31),
+    max_iterations=5000,
+    tolerance_grad=1e-8,
+    activation="sigmoid",
+    initialization="normal",
+    record_diagnostics=False,
+):
+    """Train one network for each random initialization seed.
+
+    Args:
+        x_train: Training input values.
+        y_train: Target values corresponding to x_train.
+        hidden_sizes: Sizes of the hidden layers.
+        activation: Hidden-layer activation function.
+        initialization: Parameter initialization method. ``"normal"`` draws
+            weights and biases from N(0, 1). ``"kaiming"`` uses
+            He-normal initialization for ReLU weights and sets biases to 0.1.
+        seeds: Seeds used to create random parameter initializations.
+        max_iterations: Maximum number of BFGS iterations for each start.
+        tolerance_grad: Gradient tolerance for BFGS stopping.
+        record_diagnostics: Record gradient and activation histories when true.
+
+    Returns:
+        A list of dictionaries, one per seed. Each dictionary contains the
+        fitted parameters, final training MSE, optimizer success flag,
+        gradient norm, training MSE history, and initialization seed. The
+        gradient and saturation histories are empty unless diagnostics are on.
+
+    Raises:
+        ValueError: If seeds contains no values.
+    """
+    if initialization not in {"normal", "kaiming"}:
+        raise ValueError("initialization must be 'normal' or 'kaiming'")
+    if initialization == "kaiming" and activation != "relu":
+        raise ValueError("kaiming initialization is only supported with ReLU")
+
+    try:
+        seeds = tuple(seeds)
+    except TypeError:
+        raise ValueError("seeds must contain at least one seed") from None
+    if not seeds:
+        raise ValueError("seeds must contain at least one seed")
+
+    x_values = np.asarray(x_train, dtype=float).ravel()
+    y_values = np.asarray(y_train, dtype=float).ravel()
+    if x_values.size == 0 or x_values.shape != y_values.shape:
+        raise ValueError("x_train and y_train must have the same nonempty shape")
+    if not np.isfinite(x_values).all() or not np.isfinite(y_values).all():
+        raise ValueError("training data must contain only finite values")
+
+    x_tensor = _as_tensor(x_values).reshape(-1, 1)
+    y_tensor = _as_tensor(y_values).reshape(-1, 1)
+    fits = []
+
+    for seed in seeds:
+        network = NeuralNetwork(hidden_sizes, activation=activation).double()
+        initial = _initialize_network(network, seed, initialization)
         training_mse_history = []
         gradient_norm_history = []
-        layer_gradient_history = []
         saturation_history = []
-        
+
         def loss_only(parameters):
             """Calculate MSE without building a gradient graph."""
             _set_parameters(network, parameters)
@@ -83,17 +195,23 @@ def train_model(x_train, y_train, hidden_sizes, seeds=range(21, 31),
             residual = network(x_tensor) - y_tensor
             loss = torch.mean(residual ** 2)
             loss.backward()
-            return float(loss.detach()), _parameter_values(network, "grad")
+            gradient = np.concatenate(
+                [
+                    parameter.grad.detach().cpu().numpy().ravel()
+                    for parameter in network.parameters()
+                ]
+            )
+            return float(loss.detach()), gradient
 
         def record_training_mse(parameters):
-            """Record MSE, gradient norms and saturation at one iteration."""
-            loss, gradient = loss_and_gradient(parameters)
+            """Record the training MSE and optional diagnostics."""
+            if record_diagnostics:
+                loss, gradient = loss_and_gradient(parameters)
+                gradient_norm_history.append(float(np.linalg.norm(gradient)))
+                saturation_history.append(network_saturation(network, x_train))
+            else:
+                loss = loss_only(parameters)
             training_mse_history.append(loss)
-            gradient_norm_history.append(float(np.linalg.norm(gradient)))
-            layer_gradient_history.append(
-                [float(p.grad.norm()) for p in network.parameters()]
-            )
-            saturation_history.append(network_saturation(network, x_train))
 
         record_training_mse(initial)
 
@@ -105,13 +223,6 @@ def train_model(x_train, y_train, hidden_sizes, seeds=range(21, 31),
             callback=record_training_mse,
             options={"maxiter": max_iterations, "gtol": tolerance_grad},
         )
-        # calculcating final train MAE for evaluation
-        _set_parameters(network, result.x)
-        with torch.no_grad():
-            final_mae = float(
-                torch.mean(torch.abs(network(x_tensor) - y_tensor)).item()
-            )
-
         if result.nit >= max_iterations:
             sizes = network.hidden_sizes
             architecture = str(sizes[0]) if len(sizes) == 1 else str(sizes)
@@ -127,15 +238,14 @@ def train_model(x_train, y_train, hidden_sizes, seeds=range(21, 31),
         fits.append({
             "parameters": result.x,
             "final_train_mse": float(result.fun),
-            "final_train_mae": final_mae,
             "converged": bool(result.success),
             "gradient_norm": float(np.linalg.norm(result.jac)),
             "training_mse_history": training_mse_history,
             "gradient_norm_history": gradient_norm_history,
-            "layer_gradient_history": layer_gradient_history,
             "saturation_history": saturation_history,
             "hidden_sizes": network.hidden_sizes,
             "activation": activation,
+            "initialization": initialization,
             "seed": seed,
         })
 
