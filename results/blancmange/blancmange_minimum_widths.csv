@@ -1,0 +1,7 @@
+target,run_name,epsilon,minimum_width
+blancmange,blancmange,0.1,16.0
+blancmange,blancmange,0.01,
+blancmange,blancmange,0.001,
+blancmange,blancmange,0.0001,
+blancmange,blancmange,1e-05,
+blancmange,blancmange,1e-06,
