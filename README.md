@@ -1,43 +1,29 @@
-# Universal Approximation by Shallow Networks
+# How Wide Is Enough?
 
-Shared experiment code lives in `src/`. The four experiment notebooks use that code to compare two parameter settings for each target family. Copy `notebooks/blueprint.ipynb` when you want to run a different target or parameter setting.
-
-## Experiment notebooks
-
-- `notebooks/affine_experiments.ipynb` compares the constant function 2 with 2x + 1.
-- `notebooks/exponential_experiments.ipynb` compares exp(x) with exp(5x).
-- `notebooks/polynomial_experiments.ipynb` compares x cubed minus x with 2x squared minus 1.
-- `notebooks/sinusoidal_experiments.ipynb` compares sin(pi x) with sin(8 pi x).
-
-Each run is identified by its run name. The notebooks display the tables and plots inline and save a per-width summary table, per-seed results, minimum-width table, and figures under `results/<run_name>/`.
+This project studies how network width and depth affect the approximation of one-dimensional target functions. It also includes an independent study of training with Adam.
 
 ## Setup
 
+Use Python 3 and install the project dependencies:
+
 ```bash
-python -m pip install -r requirements.txt
-jupyter notebook
+python3 -m pip install -r requirements.txt
 ```
 
-## Shared protocol
+## Run the experiments
 
-- Generate 1,000 equally spaced training points and 10,000 equally spaced test points on `[-1, 1]`.
-- Train one-hidden-layer logistic-sigmoid networks with BFGS to minimize training MSE.
-- Test widths 1, 2, 4, 8, 16, 32, 64, 128, 256, and 512, with 10 initializations per width using seeds 21 through 30.
-- The network has no final output bias, so it has 3N trainable parameters at width N.
-- Initialize the input weights, hidden biases, and output weights independently from a normal distribution with mean 0 and standard deviation 1.
-- Allow up to 5,000 BFGS iterations per initialization, with a gradient tolerance of `1e-8`. This tolerance is for the gradient, not the MSE.
-- At each width, select the initialization with the lowest final training MSE. Report its maximum absolute test error, alongside the median, minimum, and maximum test errors across all seeds and the optimizer success rate. The selected initialization is chosen using training MSE, not test error.
-- The minimum-width table reports the first tested width whose selected fit has test maximum error below each chosen epsilon.
-- The exponential target is defined as amplitude times exp(rate times x plus offset); the offset is inside the exponent.
+From the project root, generate the saved result tables with:
 
-## Plots
+```bash
+python3 scripts/run_width_study.py
+python3 scripts/run_depth_study.py
+python3 scripts/run_adam_study.py
+```
 
-The experiment notebooks save the maximum test error by width on log-log axes, predictions versus target for each width, signed residuals, and training MSE by BFGS iteration. A single-width prediction plot uses a red curve; multi-width plots use distinct categorical colors and a legend. The training-MSE plot uses a logarithmic iteration axis and omits the initial value at iteration zero.
+The scripts write CSV files to `results/tables/`. The notebooks in `notebooks/` load those files, create plots, and save figures to `results/figures/`:
 
-## Source files
+- `01_width_results.ipynb` presents the width study.
+- `02_depth_results.ipynb` presents the depth and activation study.
+- `03_adam_study.ipynb` presents Adam training results.
 
-- `functions.py` defines the affine, polynomial, sinusoidal, and exponential targets.
-- `model.py` defines the shallow network and prediction helpers.
-- `training.py` trains one model for each initialization seed.
-- `experiment.py` generates data, evaluates every width and seed, and searches for minimum width.
-- `plots.py` contains the experiment visualizations.
+Run the experiment scripts before opening the corresponding notebooks. The scripts use fixed target definitions, data grids, and random seeds so the experiments can be reproduced.
