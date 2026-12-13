@@ -1,5 +1,6 @@
 """Run the depth experiments and save their results."""
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -12,6 +13,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.experiment import evaluate_depths, generate_data
 from src.functions import absolute, blanc_manger, sinusoidal
+from src.predictions import save_predictions
 
 
 ARCHITECTURES = [(12, 12), (7, 11, 7)]
@@ -54,7 +56,7 @@ NETWORKS = [
 ]
 
 
-def main():
+def main(results_dir=PROJECT_ROOT / "results"):
     summaries = []
     seed_tables = []
     for target_config in TARGETS:
@@ -70,7 +72,10 @@ def main():
         x_test, y_test = data["test"]
 
         for network_config in NETWORKS:
-            summary, seed_table, _ = evaluate_depths(
+            activation = network_config["activation"]
+            run_name = target_config["run_name"]
+            print(f"Depth study: {run_name} ({activation})", flush=True)
+            summary, seed_table, fits = evaluate_depths(
                 x_train,
                 y_train,
                 x_test,
@@ -81,7 +86,7 @@ def main():
                 seeds=SEEDS,
                 max_iterations=MAX_ITERATIONS,
                 tolerance_grad=TOLERANCE_GRAD,
-                activation=network_config["activation"],
+                activation=activation,
                 initialization=network_config["initialization"],
             )
 
@@ -96,10 +101,14 @@ def main():
                 table["max_iterations"] = MAX_ITERATIONS
                 table["tolerance_grad"] = TOLERANCE_GRAD
 
+            save_predictions(
+                results_dir / "predictions" / "depth" / f"{run_name}_{activation}.npz",
+                summary, "hidden_sizes", fits, x_test, y_test,
+            )
             summaries.append(summary)
             seed_tables.append(seed_table)
 
-    output_dir = PROJECT_ROOT / "results" / "tables"
+    output_dir = results_dir / "tables"
     output_dir.mkdir(parents=True, exist_ok=True)
     pd.concat(summaries, ignore_index=True).to_csv(
         output_dir / "depth_summary.csv", index=False
@@ -111,4 +120,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", type=Path, default=PROJECT_ROOT / "results")
+    main(parser.parse_args().output_dir)

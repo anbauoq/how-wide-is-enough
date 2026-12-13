@@ -353,7 +353,7 @@ def evaluate_depths(
 
 
 def find_minimum_width_from_results(results, epsilon):
-    """Return the smallest width with a selected fit at or below epsilon."""
+    """Return the smallest tested width whose selected fit has error below epsilon."""
     try:
         epsilon = float(epsilon)
     except (TypeError, ValueError):
@@ -363,5 +363,5 @@ def find_minimum_width_from_results(results, epsilon):
     required = {"width", "test_max_error"}
     if not required.issubset(results.columns):
         raise ValueError("results must contain width and test_max_error")
-    passing = results.loc[results["test_max_error"] <= epsilon, "width"]
+    passing = results.loc[results["test_max_error"] < epsilon, "width"]
     return int(passing.min()) if not passing.empty else None

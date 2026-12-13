@@ -1,5 +1,6 @@
 """Run the shallow-network width experiments and save their results."""
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -10,7 +11,11 @@ import pandas as pd
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.experiment import evaluate_widths, generate_data
+from src.experiment import (
+    evaluate_widths,
+    find_minimum_width_from_results,
+    generate_data,
+)
 from src.functions import (
     absolute,
     affine,
@@ -19,6 +24,7 @@ from src.functions import (
     polynomial,
     sinusoidal,
 )
+from src.predictions import save_predictions
 
 
 WIDTHS = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512]
@@ -100,12 +106,13 @@ TARGETS = [
 ]
 
 
-def main():
+def main(results_dir=PROJECT_ROOT / "results"):
     summaries = []
     seed_tables = []
     parameter_rows = []
 
     for config in TARGETS:
+        print(f"Width study: {config['run_name']}", flush=True)
         data = generate_data(
             config["function"],
             n_train=N_TRAIN,
@@ -116,7 +123,7 @@ def main():
         )
         x_train, y_train = data["train"]
         x_test, y_test = data["test"]
-        summary, seed_table, fitted_models = evaluate_widths(
+        summary, seed_table, fits = evaluate_widths(
             x_train,
             y_train,
             x_test,
@@ -140,7 +147,7 @@ def main():
             table["max_iterations"] = MAX_ITERATIONS
             table["tolerance_grad"] = TOLERANCE_GRAD
 
-        for width, fit in fitted_models.items():
+        for width, fit in fits.items():
             for index, value in enumerate(fit["parameters"]):
                 parameter_rows.append({
                     "run_name": config["run_name"],
@@ -150,22 +157,34 @@ def main():
                     "parameter_value": value,
                 })
 
+        save_predictions(
+            results_dir / "predictions" / "width" / f"{config['run_name']}.npz",
+            summary, "width", fits, x_test, y_test,
+        )
         summaries.append(summary)
         seed_tables.append(seed_table)
 
-    output_dir = PROJECT_ROOT / "results" / "tables"
+    output_dir = results_dir / "tables"
     output_dir.mkdir(parents=True, exist_ok=True)
-    pd.concat(summaries, ignore_index=True).to_csv(
-        output_dir / "width_summary.csv", index=False
-    )
+    summary = pd.concat(summaries, ignore_index=True)
+    summary.to_csv(output_dir / "width_summary.csv", index=False)
+    minimum_widths = []
+    for target, rows in summary.groupby("target", sort=False):
+        result = {"target": target}
+        for power in range(1, 7):
+            epsilon = 10.0 ** -power
+            width = find_minimum_width_from_results(rows, epsilon)
+            result[f"epsilon={epsilon:g}"] = width if width is not None else "Not reached"
+        minimum_widths.append(result)
+    pd.DataFrame(minimum_widths).to_csv(output_dir / "minimum_tested_width.csv", index=False)
     pd.concat(seed_tables, ignore_index=True).to_csv(
         output_dir / "width_by_seed.csv", index=False
     )
-    pd.DataFrame(parameter_rows).to_csv(
-        output_dir / "width_parameters.csv", index=False
-    )
+    pd.DataFrame(parameter_rows).to_csv(output_dir / "width_parameters.csv", index=False)
     print(f"Saved width results to {output_dir}")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", type=Path, default=PROJECT_ROOT / "results")
+    main(parser.parse_args().output_dir)

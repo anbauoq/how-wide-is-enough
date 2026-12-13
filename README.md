@@ -1,6 +1,6 @@
 # How Wide Is Enough?
 
-This project studies how network width and depth affect the approximation of one-dimensional target functions. It also includes an independent study of training with Adam.
+This project studies how network width and depth affect the approximation of one-dimensional target functions. It also compares Adam and BFGS at width 16.
 
 ## Setup
 
@@ -12,18 +12,30 @@ python3 -m pip install -r requirements.txt
 
 ## Run the experiments
 
-From the project root, generate the saved result tables with:
+From the repository root:
 
 ```bash
-python3 scripts/run_width_study.py
-python3 scripts/run_depth_study.py
-python3 scripts/run_adam_study.py
+python3 -u scripts/run_width_study.py
+python3 -u scripts/run_depth_study.py
+python3 -u scripts/run_adam_study.py
 ```
 
-The scripts write CSV files to `results/tables/`. The notebooks in `notebooks/` load those files, create plots, and save figures to `results/figures/`:
+Each script runs independently with fixed target functions, grids, seeds, and optimiser settings. The scripts write summaries and per-seed metrics to `results/tables/`. The width and depth scripts also save the test grid, actual values, and predictions for each model selected by training MSE in `results/predictions/`. The Adam script saves the loss histories.
 
-- `01_width_results.ipynb` presents the width study.
-- `02_depth_results.ipynb` presents the depth and activation study.
-- `03_adam_study.ipynb` presents Adam training results.
+All three scripts accept `--output-dir` to keep a fresh run separate. Use the same directory for all studies when preparing one set of report results.
 
-Run the experiment scripts before opening the corresponding notebooks. The scripts use fixed target definitions, data grids, and random seeds so the experiments can be reproduced.
+## Generate the figures and tables
+
+Run the notebooks in Jupyter. They use the saved results from the three scripts.
+
+- `01_width_results.ipynb` displays the width comparisons and galleries. It exports a PDF for every target and width to `results/figures/width/predictions/`.
+- `02_depth_results.ipynb` displays the depth comparisons and galleries. It exports individual fits, including the width-64 sigmoid baselines, to `results/figures/depth/predictions/`.
+- `03_adam_study.ipynb` displays the report's three Adam tables and saves them as CSVs in `results/tables/`. The comparison uses the width-16 BFGS runs from the width study.
+
+The displayed figures also save as PDFs. Generate the Blancmange zoom separately with `python3 scripts/plot_blancmange_zoom.py`.
+
+The notebooks read `results/` by default. To open another run, set `RESULTS_DIR` to its absolute path before launching Jupyter:
+
+```bash
+RESULTS_DIR="$PWD/results/overnight" python3 -m notebook
+```

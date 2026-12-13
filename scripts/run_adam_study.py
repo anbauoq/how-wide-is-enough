@@ -1,5 +1,6 @@
 """Run the Adam experiments and save their results."""
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -116,11 +117,12 @@ EXTENDED_SETTINGS = {
 }
 
 
-def main():
+def main(results_dir=PROJECT_ROOT / "results"):
     result_rows = []
     history_rows = []
 
     for config in TARGETS:
+        print(f"Adam study: {config['run_name']}", flush=True)
         data = generate_data(
             config["function"],
             n_train=N_TRAIN,
@@ -184,7 +186,7 @@ def main():
                         "train_mse": train_mse,
                     })
 
-    output_dir = PROJECT_ROOT / "results" / "tables"
+    output_dir = results_dir / "tables"
     output_dir.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(result_rows).to_csv(
         output_dir / "adam_by_seed.csv", index=False
@@ -196,4 +198,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", type=Path, default=PROJECT_ROOT / "results")
+    main(parser.parse_args().output_dir)
