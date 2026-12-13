@@ -230,31 +230,24 @@ def plot_test_error_by_depth(results, log_scale=True,
     return fig
 
 
-def plot_test_error_by_depth_for_targets(
+def plot_test_error_by_architecture_for_targets(
     sigmoid_results,
     relu_results,
     log_scale=True,
 ):
-    """Plot test error by depth for each target and activation.
-
-    Each input contains the depth results for one activation, combined across
-    target functions. ReLU results must use normal initialization so the
-    activation comparison uses the same initialization method.
-
-    Returns a dictionary containing the Sigmoid and ReLU figures.
-    """
+    """Plot test error by architecture for each activation and target."""
     results_by_activation = {
         "sigmoid": sigmoid_results.copy(),
         "relu": relu_results.copy(),
     }
-    required = {"target", "total_neurons", "depth", "test_max_error"}
+    required = {"target", "hidden_sizes", "depth", "test_max_error"}
     targets_by_activation = {}
-    neuron_budgets = set()
+    architectures_by_activation = {}
 
     for activation, results in results_by_activation.items():
         if not required.issubset(results.columns):
             raise ValueError(
-                "results must contain target, total_neurons, depth, "
+                "results must contain target, hidden_sizes, depth, "
                 "and test_max_error"
             )
         if results.empty:
@@ -270,29 +263,16 @@ def plot_test_error_by_depth_for_targets(
         if results["target"].eq("").any():
             raise ValueError("target names must not be empty")
 
+        results["hidden_sizes"] = results["hidden_sizes"].astype(str)
         depths = results["depth"]
         if not np.isfinite(np.asarray(depths, dtype=float)).all():
             raise ValueError("depths must be finite positive integers")
         if (depths < 1).any() or (depths % 1 != 0).any():
             raise ValueError("depths must be finite positive integers")
-        if results.duplicated(["target", "depth"]).any():
+        if results.duplicated(["target", "hidden_sizes"]).any():
             raise ValueError(
-                f"{activation} results must have one row per target and depth"
+                f"{activation} results must have one row per target and architecture"
             )
-
-        budgets = set(results["total_neurons"].unique())
-        if len(budgets) != 1:
-            raise ValueError("use one total_neurons value for all results")
-        neuron_budgets.update(budgets)
-
-        if "initialization" in results:
-            initializations = set(
-                results["initialization"].dropna().astype(str).str.lower()
-            )
-            if initializations and initializations != {"normal"}:
-                raise ValueError(
-                    f"{activation} results must use normal initialization"
-                )
 
         errors = np.asarray(results["test_max_error"], dtype=float)
         if not np.isfinite(errors).all() or (errors < 0).any():
@@ -301,13 +281,23 @@ def plot_test_error_by_depth_for_targets(
             raise ValueError("log scale requires positive test errors")
 
         targets_by_activation[activation] = set(results["target"])
+        architectures_by_activation[activation] = set(results["hidden_sizes"])
 
-    if len(neuron_budgets) != 1:
-        raise ValueError("Sigmoid and ReLU results must use the same neuron budget")
     if targets_by_activation["sigmoid"] != targets_by_activation["relu"]:
         raise ValueError("Sigmoid and ReLU results must contain the same targets")
+    if architectures_by_activation["sigmoid"] != architectures_by_activation["relu"]:
+        raise ValueError(
+            "Sigmoid and ReLU results must contain the same architectures"
+        )
 
     targets = sorted(targets_by_activation["sigmoid"])
+    first_results = results_by_activation["sigmoid"]
+    architectures = (
+        first_results[["hidden_sizes", "depth"]]
+        .drop_duplicates()
+        .sort_values(["depth", "hidden_sizes"])["hidden_sizes"]
+        .tolist()
+    )
     colors = {
         target: plt.get_cmap("tab10")(index % 10)
         for index, target in enumerate(targets)
@@ -316,10 +306,13 @@ def plot_test_error_by_depth_for_targets(
 
     for activation, results in results_by_activation.items():
         fig, ax = plt.subplots(figsize=(8, 4.5), layout="constrained")
+        positions = np.arange(len(architectures))
         for target in targets:
-            group = results[results["target"] == target].sort_values("depth")
+            group = results[results["target"] == target].set_index(
+                "hidden_sizes"
+            ).reindex(architectures)
             ax.plot(
-                group["depth"],
+                positions,
                 group["test_max_error"],
                 marker="o",
                 linewidth=1.5,
@@ -329,10 +322,13 @@ def plot_test_error_by_depth_for_targets(
 
         if log_scale:
             ax.set_yscale("log")
-        ax.set_xticks(sorted(results["depth"].unique()))
+        ax.set_xticks(
+            positions,
+            [architecture.replace("x", "×") for architecture in architectures],
+        )
         ax.set(
-            title=f"Test maximum error by depth ({activation.capitalize()})",
-            xlabel="Depth (hidden layers)",
+            title=f"Test maximum error by architecture ({activation.capitalize()})",
+            xlabel="Hidden-layer architecture",
             ylabel="Test maximum absolute error",
         )
         ax.grid(True, alpha=0.3)

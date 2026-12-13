@@ -5,22 +5,6 @@ import torch
 from torch import nn
 
 
-def split_into_depth(total_neurons, depth):
-    """Distribute total_neurons across depth layers as evenly as possible."""
-    integer_types = (int, np.integer)
-    if (
-        not isinstance(total_neurons, integer_types)
-        or isinstance(total_neurons, (bool, np.bool_))
-        or not isinstance(depth, integer_types)
-        or isinstance(depth, (bool, np.bool_))
-    ):
-        raise ValueError("total_neurons and depth must be integers")
-    if depth < 1 or depth > total_neurons:
-        raise ValueError("depth must be between 1 and total_neurons")
-    base, extra = divmod(total_neurons, depth)
-    return tuple(base + (1 if i < extra else 0) for i in range(depth))
-
-
 class NeuralNetwork(nn.Module):
     """Fully connected scalar network with configurable hidden layers.
 

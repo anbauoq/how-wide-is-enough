@@ -14,25 +14,24 @@ from .model import (
 
 
 def _initialize_network(network, seed, initialization):
-    """Set network parameters from the selected seeded distribution."""
+    """Set network parameters using the selected seeded initialization."""
     rng = np.random.default_rng(seed)
     initial_parts = []
-    hidden_layer_count = len(network.hidden_sizes)
-    linear_layer_index = 0
 
     for layer in network.network:
         if not isinstance(layer, torch.nn.Linear):
             continue
 
-        is_hidden_layer = linear_layer_index < hidden_layer_count
-        if initialization == "kaiming" and is_hidden_layer:
+        if initialization == "kaiming":
             weight_std = np.sqrt(2.0 / layer.weight.shape[1])
         else:
             weight_std = 1.0
         initial_parts.append(rng.normal(0.0, weight_std, layer.weight.numel()))
         if layer.bias is not None:
-            initial_parts.append(rng.normal(0.0, 1.0, layer.bias.numel()))
-        linear_layer_index += 1
+            if initialization == "kaiming":
+                initial_parts.append(np.full(layer.bias.numel(), 0.1))
+            else:
+                initial_parts.append(rng.normal(0.0, 1.0, layer.bias.numel()))
 
     initial = np.concatenate(initial_parts)
     _set_parameters(network, initial)
@@ -137,8 +136,7 @@ def train_model(
         activation: Hidden-layer activation function.
         initialization: Parameter initialization method. ``"normal"`` draws
             weights and biases from N(0, 1). ``"kaiming"`` uses
-            Kaiming-normal initialization for ReLU hidden-layer weights;
-            output weights and biases use N(0, 1) in both methods.
+            He-normal initialization for ReLU weights and sets biases to 0.1.
         seeds: Seeds used to create random parameter initializations.
         max_iterations: Maximum number of BFGS iterations for each start.
         tolerance_grad: Gradient tolerance for BFGS stopping.
