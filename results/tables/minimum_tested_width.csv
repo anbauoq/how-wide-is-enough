@@ -1,0 +1,11 @@
+target,epsilon=0.1,epsilon=0.01,epsilon=0.001,epsilon=0.0001,epsilon=1e-05,epsilon=1e-06
+2x+1,2,2,2,2,2,Not reached
+2,1,1,1,1,1,1
+2x^2-1,2,2,4,4,4,Not reached
+x^3-x,4,4,4,4,Not reached,Not reached
+exp(x),1,1,1,1,Not reached,Not reached
+exp(5x),1,1,2,64,Not reached,Not reached
+sin(πx),4,4,4,256,Not reached,Not reached
+sin(8πx),16,32,Not reached,Not reached,Not reached,Not reached
+|x|,4,8,Not reached,Not reached,Not reached,Not reached
+Blancmange,16,Not reached,Not reached,Not reached,Not reached,Not reached
